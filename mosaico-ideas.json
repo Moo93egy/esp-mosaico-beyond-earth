@@ -1,0 +1,58 @@
+{
+  "schema": "mosaico-ideas/project-release/1",
+  "project": {
+    "title": "Beyond Earth",
+    "content_type": "software",
+    "category_id": 26,
+    "boards": [],
+    "tags": [
+      "game",
+      "strategy",
+      "civilization",
+      "space",
+      "pixel art"
+    ],
+    "external_links": [
+      {
+        "label": "Source code",
+        "url": "https://github.com/Moo93egy/esp-mosaico-beyond-earth",
+        "platform": "github"
+      }
+    ]
+  },
+  "firmware": "build/beyond_earth-system-update.irisfw",
+  "website": {
+    "readme": "docs/idea.md",
+    "changelog": "CHANGELOG.md",
+    "covers": [
+      "assets/cover.png",
+      "docs/screenshots/map.png",
+      "docs/screenshots/town.png",
+      "docs/screenshots/town-night.png",
+      "docs/screenshots/person.png",
+      "docs/screenshots/great-works.png",
+      "docs/screenshots/charts.png",
+      "docs/screenshots/mars.png",
+      "docs/screenshots/decision.png"
+    ],
+    "resources": [],
+    "attachments": []
+  },
+  "device": {
+    "default_locale": "en",
+    "presentations": {
+      "zh-CN": {
+        "name": "Beyond Earth",
+        "description": "Lead a nation from its first towns to a base on Mars.",
+        "font": "assets/font.ttf",
+        "icon": "assets/icon.png"
+      },
+      "en": {
+        "name": "Beyond Earth",
+        "description": "Lead a nation from its first towns to a base on Mars.",
+        "font": "assets/font.ttf",
+        "icon": "assets/icon.png"
+      }
+    }
+  }
+}

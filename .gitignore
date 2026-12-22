@@ -1,0 +1,25 @@
+# Build outputs and downloaded dependencies
+build/
+build_*/
+build-*/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+*.elf
+*.map
+*.irisfw
+dist/
+
+# Local runtimes, editors and credentials
+.venv*/
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+.DS_Store
+.gateway/
+.env
+.env.*
+*.key
+*.pem
