@@ -240,13 +240,13 @@ static void toast(const char *t)
 }
 
 /* ---------------- the living picture ---------------- */
-// The painter works on a copy of the world and swaps two pictures, so the game and the touches never wait for it.
+// The painter works on a copy of the world, so the game and the touches never wait for it.
 EXT_RAM_BSS_ATTR static be_game_t s_shot;        // both under s_shot_lock
 EXT_RAM_BSS_ATTR static mv_view_t s_shot_view;
 static SemaphoreHandle_t s_shot_lock;
 static TaskHandle_t s_painter;
 static atomic_bool s_paint_on, s_calm;
-static struct { atomic_uint frames, busy_us, worst_us, show_us, finish_us; } s_perf;
+static struct { atomic_uint frames, busy_us, worst_us, shown, finish_us; } s_perf;
 
 // The last step of a picture (light and size) is cut in strips. The painter and a helper on the other core each take the
 // next strip that is left, so a busy core 0 slows the picture down but never blocks it for more than one strip.
@@ -294,9 +294,30 @@ static void share_world(void)
     if (s_painter) xTaskNotifyGive(s_painter);
 }
 
+// Three pictures: one on the glass, one being painted, and one in between, the newest finished one. The display holds
+// LVGL's lock while it sends a picture, so the painter leaves its picture here and goes on, and LVGL's own task
+// collects it before it draws. Bit 0 marks a picture that has not been on the glass yet.
+#define FRESH 1u
+static atomic_uintptr_t s_between;
+
+static uint16_t *leave_picture(uint16_t *done)      // returns a free one
+{
+    return (uint16_t *)(atomic_exchange(&s_between, (uintptr_t)done | FRESH) & ~(uintptr_t)FRESH);
+}
+
+static void collect_picture(lv_timer_t *t)
+{
+    static uint16_t *shown;
+    if (!shown) shown = lv_timer_get_user_data(t);
+    if (!(atomic_load(&s_between) & FRESH)) return;
+    shown = (uint16_t *)(atomic_exchange(&s_between, (uintptr_t)shown) & ~(uintptr_t)FRESH);
+    mv_ui_scene(shown);
+    atomic_fetch_add(&s_perf.shown, 1);
+}
+
 static void paint_task(void *arg)
 {
-    uint16_t *back = arg;                        // the other picture is on the glass
+    uint16_t *back = arg;
     EXT_RAM_BSS_ATTR static be_game_t g;
     EXT_RAM_BSS_ATTR static mv_view_t v;
     for (;;) {
@@ -309,15 +330,10 @@ static void paint_task(void *arg)
         if (v.is_map || v.is_scene) {
             mv_scene_paint(&g, &v, back, lv_tick_get());
             int64_t t1 = esp_timer_get_time();
-            if (bsp_display_lock(500)) {
-                uint16_t *was = mv_ui_scene(back);
-                bsp_display_unlock();
-                back = was;
-            }
+            back = leave_picture(back);
             unsigned us = (unsigned)(t1 - t0);
             atomic_fetch_add(&s_perf.frames, 1);
             atomic_fetch_add(&s_perf.busy_us, us);
-            atomic_fetch_add(&s_perf.show_us, (unsigned)(esp_timer_get_time() - t1));
             if (us > atomic_load(&s_perf.worst_us)) atomic_store(&s_perf.worst_us, us);
         }
         int left = (atomic_load(&s_calm) ? 83 : 33) - (int)((esp_timer_get_time() - t0) / 1000);
@@ -331,7 +347,7 @@ static void perf_log(int64_t now)
     static int64_t last;
     if (now - last < 30000000LL) return;
     unsigned n = atomic_exchange(&s_perf.frames, 0), busy = atomic_exchange(&s_perf.busy_us, 0);
-    unsigned show = atomic_exchange(&s_perf.show_us, 0), worst = atomic_exchange(&s_perf.worst_us, 0);
+    unsigned shown = atomic_exchange(&s_perf.shown, 0), worst = atomic_exchange(&s_perf.worst_us, 0);
     unsigned finish = atomic_exchange(&s_perf.finish_us, 0);
     static uint32_t idle_was[2];
     int load[2];
@@ -342,9 +358,11 @@ static void perf_log(int64_t now)
     }
     if (last) ESP_LOGI(TAG, "perf: core 0 %d%%, core 1 %d%%", load[0], load[1]);
     if (last && n)
-        ESP_LOGI(TAG, "perf: %u.%u pictures/s, paint %u us (worst %u, light and size %u), show %u us, internal free %u (min %u, block %u), psram free %u",
+        ESP_LOGI(TAG, "perf: %u.%u pictures/s painted, %u.%u shown, paint %u us (worst %u, light and size %u), stack left %u and %u, internal free %u (min %u, block %u), psram free %u",
                  (unsigned)(n * 1000000ULL / (unsigned)(now - last)), (unsigned)(n * 10000000ULL / (unsigned)(now - last) % 10),
-                 busy / n, worst, finish / n, show / n, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)(shown * 1000000ULL / (unsigned)(now - last)), (unsigned)(shown * 10000000ULL / (unsigned)(now - last) % 10),
+                 busy / n, worst, finish / n, s_painter ? (unsigned)uxTaskGetStackHighWaterMark(s_painter) : 0,
+                 s_share.helper ? (unsigned)uxTaskGetStackHighWaterMark(s_share.helper) : 0, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     last = now;
@@ -505,7 +523,8 @@ void app_main(void)
     uint16_t *scene2 = heap_caps_aligned_calloc(64, 1, MV_SCENE_BYTES, MALLOC_CAP_SPIRAM);
     s_shot_lock = xSemaphoreCreateMutex();
     s_events = xQueueCreate(16, sizeof(ev_t));
-    if (!scene || !scene2 || !s_shot_lock || !s_events) { ESP_LOGE(TAG, "no memory"); return; }
+    uint16_t *scene3 = heap_caps_aligned_calloc(64, 1, MV_SCENE_BYTES, MALLOC_CAP_SPIRAM);
+    if (!scene || !scene2 || !scene3 || !s_shot_lock || !s_events) { ESP_LOGE(TAG, "no memory"); return; }
 
     mv_init(&s_nav);
     settings_load();
@@ -539,6 +558,8 @@ void app_main(void)
         mv_ui_create(scene, on_touch);
         mv_build(&s_nav, &s_game, &s_view);
         mv_ui_render(&s_game, &s_view, &s_nav);
+        atomic_store(&s_between, (uintptr_t)scene3);
+        lv_timer_create(collect_picture, 5, scene);
         bsp_display_unlock();
     }
     share_world();

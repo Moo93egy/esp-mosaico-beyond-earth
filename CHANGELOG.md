@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- Smoother scenes: the next picture is painted while the display is still showing the last one.
+
 ## 0.6.1
 
 - Smoother scenes: both processor cores share the work, and each picture takes less of it.

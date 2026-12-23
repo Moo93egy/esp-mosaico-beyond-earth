@@ -12,5 +12,5 @@ list(APPEND EXTRA_COMPONENT_DIRS
 # The app only: the board keeps its own bootloader. The one built here is the stock ESP-IDF one, never flash it.
 include("${MOSAICO_UTILS_ROOT}/mosaico-tools/cmake/mosaico_application.cmake")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(beyond_earth VERSION 0.6.1)
+project(beyond_earth VERSION 0.6.2)
 include("${MOSAICO_UTILS_ROOT}/mosaico-tools/cmake/system_update.cmake")
