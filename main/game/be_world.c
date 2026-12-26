@@ -369,7 +369,7 @@ static void wars(const be_game_t *g, uint32_t ms)
 void art_world(uint16_t *buf, const be_game_t *g, int sel_city, int sel_kind, uint32_t ms)
 {
     static uint32_t key_shape, key_base;
-    uint32_t ks = p_hash(g->map_seed, g->map_kind, 1) | 1u;
+    uint32_t ks = p_hash(g->map_seed, (uint32_t)(g->map_kind | (g->ext4.sea + 64) << 8 | (g->ext4.age == BE_AGE_WINTER) << 16), 1) | 1u;
     int sn = scene_season(g);
     uint32_t kb = p_hash(ks, (uint32_t)sn * 4u + g->era, 2);
     for (int i = 0; i < BE_CITIES; i++)

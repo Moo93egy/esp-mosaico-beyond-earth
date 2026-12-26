@@ -12,7 +12,8 @@ typedef enum {
     MV_WORLD = 0, MV_TOWN, MV_CITY_MENU, MV_PERSON_MENU, MV_REALM, MV_RIVAL, MV_CHRONICLE,
     MV_SETTINGS, MV_HELP, MV_CONFIRM_NEW, MV_DECISION, MV_GAMEOVER, MV_ACHIEVEMENTS, MV_PERSON_DECIDE,
     MV_COLONY, MV_SETTLERS, MV_HEROES,
-    MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES,
+    MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES, MV_RUNS, MV_ENDING,
+    MV_DEAL, MV_WAYS,
     MV_SCREEN_COUNT
 } mv_screen_t;
 
@@ -21,6 +22,10 @@ typedef enum { MV_C_TEXT = 0, MV_C_GOOD, MV_C_BAD, MV_C_ACCENT, MV_C_DIM, MV_C_S
 
 typedef enum { MV_ROW_STAT = 0, MV_ROW_ACTION, MV_ROW_HEAD, MV_ROW_INFO } mv_row_kind_t;
 
+typedef enum { MV_I_NONE = 0, MV_I_COIN, MV_I_GIFT, MV_I_SCROLL, MV_I_SWORDS, MV_I_ROCKET, MV_I_BOOK, MV_I_TEMPLE, MV_I_CUP, MV_I_CHART, MV_I_HOUSE,
+               MV_I_PERSON, MV_I_STAR, MV_I_SCALES, MV_I_SPEED, MV_I_GEAR, MV_I_LIST, MV_I_COUNT,
+               MV_I_FACE = 32 } mv_icon_t;      // MV_I_FACE + n: the ruler of nation n, larger
+
 typedef struct {
     char text[64];
     char value[20];
@@ -28,6 +33,7 @@ typedef struct {
     uint8_t kind;        // mv_row_kind_t; only MV_ROW_ACTION rows can be tapped
     uint8_t color;       // mv_color_t for the text
     uint8_t vcolor;      // mv_color_t for the value / bar
+    uint8_t icon;        // mv_icon_t, a small picture at the left
     bool armed;          // tapped once, waits for the confirming tap
     int16_t act, arg;    // what a tap does
     char hint[96];       // second line of the row
@@ -47,13 +53,13 @@ typedef struct {
     bool is_map;
     bool is_scene;       // living town view
     bool scene_menu;     // menu sheet drawn over the town scene
-    char help[320];      // help popup text, empty = closed
+    char help[360];      // help popup text, empty = closed
     int scene_city;
     int focus;           // citizen shown in the town, -1 = whole town
     int n_people;        // people we can meet in this town
     int sel_city;        // city or colony picked on the map, -1 = none (our realm)
     int cur_kind;        // 0 city, 1 none, 2 moon, 3 mars
-    char info[4][48];    // card lines under the map or scene
+    char info[4][64];    // card lines under the map or scene
     uint8_t info_color[4];
 } mv_view_t;
 
@@ -83,6 +89,15 @@ typedef struct {
     int16_t a, b;
 } mv_input_t;
 
+// best runs, kept with the settings, not with the world
+#define MV_RUNS_KEPT 5
+typedef struct {
+    uint32_t score;
+    uint16_t year;
+    uint8_t era;
+    uint8_t won;         // bit n - 1: ending n of be_end_t; 0 = the realm fell
+} mv_run_t;
+
 typedef struct {
     mv_screen_t scr[MV_DEPTH];
     int16_t arg[MV_DEPTH];
@@ -107,6 +122,7 @@ typedef struct {
     uint8_t new_opt[3];  // New world setup: era, map, rivals
     int16_t armed_act, armed_arg;   // drastic action waiting for its second tap, act 0 = none
     uint32_t help_seen;  // screens whose help was shown once (saved with the settings)
+    mv_run_t runs[MV_RUNS_KEPT];
 } mv_nav_t;
 
 void mv_init(mv_nav_t *nav);
@@ -114,6 +130,8 @@ const char *mv_help_text(int screen);
 int mv_residents(const be_game_t *g, int city, int16_t *out, int max);
 void mv_build(mv_nav_t *nav, const be_game_t *g, mv_view_t *v);
 void mv_input(mv_nav_t *nav, be_game_t *g, const mv_input_t *in);
+bool mv_check_run(mv_nav_t *nav, be_game_t *g);          // puts a finished run into the list once; true if the list changed
+int mv_run_rank(const mv_nav_t *nav, uint32_t score);    // place in the list, 1 = best, 0 = not in it
 
 // People drawn in the town scene, so a tap can find them. x, y: feet, in scene art pixels.
 void mv_people_begin(int city, int cam);            // before drawing a town, cam = left edge of the view

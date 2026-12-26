@@ -179,11 +179,11 @@ int32_t art_chart(uint16_t *buf, int w, int h, const be_game_t *g, int what)
 #define C565(c) ((uint16_t)(((c) >> 19 & 31) << 11 | ((c) >> 10 & 63) << 5 | ((c) >> 3 & 31)))
     int32_t top = 4;
     for (int n = 0; n < BE_NATIONS; n++)
-        for (int i = 0; i < g->hist_n; i++) if (be_hist(g, n, what, i) > top) top = be_hist(g, n, what, i);
+        for (int i = 0; i < g->ext3.hist_n; i++) if (be_hist(g, n, what, i) > top) top = be_hist(g, n, what, i);
     top += top / 12;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) buf[y * w + x] = y == h - 1 ? C565(0x5a6a90) : (h - 1 - y) % (h / 4) == 0 && x % 3 == 0 ? C565(0x2a3350) : C565(0x11182c);
-    int m = g->hist_n;
+    int m = g->ext3.hist_n;
     if (m < 2) return top;
     for (int k = BE_NATIONS - 1; k >= 0; k--) {              // the player last, on top
         int px0 = 0, py0 = 0;

@@ -652,9 +652,9 @@ void art_town(uint16_t *buf, const be_game_t *g, int ci, int focus, uint32_t ms,
     SITE(c->lvl[BE_B_LAB], I_LAB, 6, ROW1, BE_R_SCHOLAR, 17)
     SITE(c->lvl[BE_B_THEATRE], I_THEATRE, 48, ROW1, -1, 0)
     int wonder = be_city_wonder(g, ci), building = -1;
-    for (int n = 0; n < BE_NATIONS; n++) if (g->work[n] && g->work_city[n] == ci && c->owner == n) building = n;
+    for (int n = 0; n < BE_NATIONS; n++) if (g->ext2.work[n] && g->ext2.work_city[n] == ci && c->owner == n) building = n;
     if (wonder >= 0) put(I_WORK, 144, ROW1, wonder, BE_WORK_MONTHS);
-    else if (building >= 0) put(I_WORK, 144, ROW1, g->work[building] - 1, p_min(g->work_done[building], BE_WORK_MONTHS - 1));
+    else if (building >= 0) put(I_WORK, 144, ROW1, g->ext2.work[building] - 1, p_min(g->ext2.work_done[building], BE_WORK_MONTHS - 1));
     SITE(c->lvl[BE_B_REFINERY], I_REFINERY, 236, ROW1, BE_R_ASTRONAUT, 16)
     SITE(c->lvl[BE_B_MINE], I_MINE, 288, ROW1, BE_R_MINER, 19)
     SITE(c->lvl[BE_B_MARKET], I_MARKET, 122, ROW2, BE_R_MERCHANT, 15)

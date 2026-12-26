@@ -11,23 +11,39 @@ int main(int argc, char **argv)
     static uint8_t buf[sizeof(be_game_t) + 64], out[sizeof(be_game_t)];
     uint32_t n;
     int32_t facts[6];
-    int worlds = 0, waiting = 0;
-    FILE *f = argc > 1 ? fopen(argv[1], "rb") : NULL;
+    int worlds = 0, waiting = 0, charts = 0, mars = 0;
+    if (argc < 4) return 2;
+    for (int k = 1; k < argc; k++) {
+    FILE *f = fopen(argv[k], "rb");
     if (!f) return 2;
     while (fread(&n, 4, 1, f) == 1) {
         if (n > sizeof(buf) || fread(facts, sizeof(facts), 1, f) != 1 || fread(buf, 1, n, f) != n) { CHECK(!"file"); break; }
         worlds++;
         CHECK(be_load(&g, buf, n));
         CHECK(g.year == facts[0] && g.month == facts[1] && be_nation_pop(&g, 0) == facts[2]);
-        CHECK(g.nation[0].gold == facts[3] && be_score(&g) == facts[4] && g.decision == facts[5]);
-        CHECK(g.hist_n == 0 && g.research_goal == 0 && g.work[0] == 0);
+        CHECK(g.nation[0].gold == facts[3] && be_score(&g) == facts[4] && g.decision == facts[5] + (n == 10788 && facts[5] > BE_D_PLOT));
+        const be_game_t *old = (const be_game_t *)buf;
+        if (n == 10788) {                        // this game's own 0.6: works, research goal and history sat right after the chronicle
+            const uint8_t *q = (const uint8_t *)&old->ext;
+            CHECK(!memcmp(g.ext2.wonder_city, q, 8) && !memcmp(g.ext2.wonder_year, q + 8, 16) && !memcmp(g.ext2.work, q + 24, 12) && g.ext2.research_goal == q[36]);
+            CHECK(g.ext3.hist_n == q[37] && g.ext3.hist_step == q[38] && !memcmp(g.ext3.hist, q + 42, sizeof(g.ext3.hist)));
+            CHECK(g.decision == old->decision + (old->decision > BE_D_PLOT) && !g.ext.recorded && !g.ext.echo[0].kind);
+            CHECK(!memcmp(&g.nation, &old->nation, offsetof(be_game_t, decision) - offsetof(be_game_t, nation)));
+            charts += g.ext3.hist_n > 1; mars += g.ext2.won == 1 && g.ext.ended == 2;
+        } else if (old->version < 7) CHECK(g.ext3.hist_n == 0 && g.ext2.research_goal == 0 && g.ext2.work[0] == 0);
+        else CHECK(!memcmp(&g.nation, &old->nation, (size_t)((const uint8_t *)&old->ext2 - (const uint8_t *)&old->nation)) && !memcmp(&g.ext3, &old->ext3, sizeof(g.ext3)));
+        // what is new starts from nothing, and the next age and tale lie ahead
+        CHECK(g.version == BE_SAVE_VERSION && !g.ext4.age && !g.ext4.vassal && !g.ext4.debt[1] && !g.ext4.sea && g.ext4.age_due >= g.months + 24);
+        for (int a = 0; a < BE_TALES_PER_WORLD; a++) for (int b = 0; b < a; b++) CHECK(g.ext4.tales[a] < BE_TALES && g.ext4.tales[a] != g.ext4.tales[b]);
+        if (old->version >= 6) CHECK(g.ext4.tales[0] == (old->ext2.tale_order & 3) && g.ext2.tale_n == old->ext2.tale_n);
         waiting += g.decision != 0;
         buf[n / 2] ^= 1; CHECK(!be_load(&h, buf, n)); buf[n / 2] ^= 1;    // one bad bit
         CHECK(!be_load(&h, buf, n - 1) && !be_load(&h, buf, 40));
         // 40 more years, saved and opened again in the new format on the way
         const char *m;
         for (int i = 0; i < 480 && !g.game_over; i++) {
-            if (g.decision) be_act_decide(&g, i & 1, &m);
+            if (g.decision && !be_act_decide(&g, i & 1, &m)) CHECK(be_act_decide(&g, !(i & 1), &m));
+            if (g.ext.ended == 1) g.ext.ended = 2;
             be_step(&g);
             if (i % 60 == 0) {
                 size_t k = be_save(&g, out, sizeof(out));
@@ -36,10 +52,11 @@ int main(int argc, char **argv)
                 CHECK(!memcmp(&h, &g, sizeof(g)));
             }
         }
-        CHECK(g.hist_n > 0 || g.game_over);
+        CHECK(g.ext3.hist_n > 0 || g.game_over);
     }
     fclose(f);
-    CHECK(worlds == 24 && waiting > 0);
+    }
+    CHECK(worlds == 44 && waiting > 0 && charts > 5 && mars > 0);
     printf(fails ? "%d FAILURES\n" : "save tests passed (%d older worlds opened, %d waited for an answer)\n", fails ? fails : worlds, waiting);
     return fails != 0;
 }
