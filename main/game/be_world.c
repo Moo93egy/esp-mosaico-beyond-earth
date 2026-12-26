@@ -304,6 +304,10 @@ static void city_icon(const be_game_t *g, int i, uint32_t ms, int night)
         p_rect(cx + 5, cy - 12, 1, 9, 0x33302c);
         for (int k = 0; k < 6; k++) p_rect(cx + 6 + k, cy - 12 + (p_sin(k * 40 - (int)(ms / 5)) > 60), 1, 3, k == 5 ? p_lite(art_nation_color[c->owner], 60) : art_nation_color[c->owner]);
     }
+    if (g->ext.burn[i]) {                                    // a beaten city burns for some months
+        for (int j = 0; j < 6; j++) { uint32_t q = p_hash((uint32_t)(i * 8 + j), ms / 110, 17); p_rect(cx - 5 + (int)(q % 11), cy - 2 - (int)(q >> 5) % 6, 1, 2, j & 1 ? SHINE(0xff6a20) : SHINE(0xffd050)); }
+        p_glow(cx, cy, 16, 0xff6a30, 200);
+    }
     if (c->unrest > 3) for (int k = 0; k < 4; k++) { int t = (int)((ms / 40 + (uint32_t)k * 12) % 48); p_puff(cx - 3 + t / 10, cy - 5 - t / 4, 1 + t / 20, 0x40403c, 180 - t * 3); }
 }
 
@@ -364,6 +368,26 @@ static void wars(const be_game_t *g, uint32_t ms)
                 p_glow(x, y, 12, 0xffb060, 150 + (int)(q % 80));
             }
         }
+}
+
+// an army on its way to a city it attacks: a column in its colours, dust and a glint of steel where it is heading
+static void battles(const be_game_t *g, uint32_t ms)
+{
+    for (int k = 0; k < BE_BATTLES; k++) {
+        const be_battle_t *b = &g->ext.battle[k];
+        const be_city_t *a = &g->city[b->from], *z = &g->city[b->to];
+        if (!b->months || !a->used || !z->used || a->site || z->site) continue;
+        int x0 = a->x * TILE + 4, y0 = a->y * TILE + 5, x1 = z->x * TILE + 4, y1 = z->y * TILE + 5;
+        for (int i = 0; i < 9; i++) {
+            int x, y;
+            on_road(x0, y0, x1, y1, (int)((ms / 9 + (uint32_t)i * 40) % 1024), &x, &y);
+            y -= (int)(ms / 130 + (uint32_t)i) & 1;
+            p_rect(x - 1, y - 2, 2, 3, art_nation_color[b->att & 3]); px(x, y - 3, 0xe8c8a0); px(x + 1, y - 4, SHINE(0xf4f8ff));
+        }
+        int sx = x1, sy = y1 - 15 + (p_sin((int)(ms / 4)) > 0);          // crossed swords over the city
+        p_disc(sx, sy, 6, 0x5a1418);
+        for (int i = -3; i <= 3; i++) { px(sx + i, sy + i, SHINE(0xfff0d0)); px(sx - i, sy + i, SHINE(0xfff0d0)); }
+    }
 }
 
 void art_world(uint16_t *buf, const be_game_t *g, int sel_city, int sel_kind, uint32_t ms)
@@ -441,7 +465,12 @@ void art_world(uint16_t *buf, const be_game_t *g, int sel_city, int sel_kind, ui
         for (int i = 0; i < BE_CITIES; i++)
             if (g->city[i].used && g->city[i].owner == BE_PLAYER && g->city[i].site == BE_SITE_EARTH) { scene_fireworks(g->city[i].x * TILE + 4, g->city[i].y * TILE - 14, 12, 9, ms, (uint32_t)i); break; }
     }
+    battles(g, ms);
     clouds(g, ms);
+    if (g->ext4.age == BE_AGE_WINTER)
+        for (int i = 0; i < 90; i++) { uint32_t h = p_hash((uint32_t)i, 21, 9); px_mix((int)((h + ms / 45) % ART_W), (int)(((h >> 9) + ms * (1 + (h >> 27) % 3) / 70) % ART_H), 0xffffff, 190); }
+    else if (g->ext4.age == BE_AGE_SEAS)
+        for (int i = 0; i < 70; i++) { uint32_t h = p_hash((uint32_t)i, 22, 9); int x = (int)((h + ms / 20) % ART_W), y = (int)(((h >> 9) + ms / 5) % ART_H); for (int j = 0; j < 3; j++) px_mix(x + j / 2, y + j, 0xd0e6f8, 90); }
     // what flies above the weather
     if (g->achievements & BE_ACH_SATELLITE && g->era != BE_ERA_SAIL) {
         int ns = 1 + (g->launches > 4) + (g->launches > 10);

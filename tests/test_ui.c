@@ -175,14 +175,14 @@ int main(int argc, char **argv)
     touch(372, 28); CHECK(nav.speed == 3);
 
     open_screen(MV_RIVAL, 1); shot("rival");
-    int war = g.nation[0].war;
-    for (int i = 0; i < 6; i++) {
-        int x, y;
-        if (row_at(lv_screen_active(), "Declare war", &x, &y) && y < 440) break;
-        drag(240, 400, 240, 300);
+    for (int q = 0; q < BE_G_COUNT; q++) {
+        static const char *const names[BE_G_COUNT] = { "talk_ask", "talk_offer", "talk_treaties", "talk_war" };
+        open_screen(MV_DEAL, 1 | q << 2); shot(names[q]);
     }
+    int war = g.nation[0].war;
     touch_text("Declare war"); CHECK(g.nation[0].war == war); shot("confirm_war");
     touch_text("Declare war"); CHECK(g.nation[0].war != war); shot("war");
+    open_screen(MV_WAYS, 0); shot("ways_to_win");
 
     g.nation[0].gold = g.nation[0].metal = 3000;
     open_screen(MV_RESEARCH, 0); shot("science");
@@ -225,7 +225,41 @@ int main(int argc, char **argv)
     CHECK(g.decision);
     nav.depth = 0; shot("decision");
     CHECK(v.screen == MV_DECISION);
-    touch(240, 420);
+    // every question: both answers can be touched without scrolling
+    int longest = 0;
+    for (int e = 0; e < BE_ERA_COUNT; e++)
+        for (int k = 1; k < BE_D_COUNT; k++)
+            for (int a = 1; a < (k == BE_D_PLOT ? BE_CHAPTERS : k == BE_D_AGE ? BE_AGE_COUNT : 2); a++) {
+                g.era = (uint8_t)e; g.decision = (uint8_t)k; g.d_a = (uint8_t)a; g.d_b = 1;
+                if (k == BE_D_ECHO) g.ext.echo[a].kind = BE_E_WEDDING;
+                draw();
+                int x, y;
+                CHECK(v.n_rows == 2 && row_at(lv_screen_active(), v.rows[1].text, &x, &y));
+                if (y > longest) longest = y;
+                if (y > 446) { printf("  answer at y %d: era %d, question %d, %s\n", y, e, k, v.body); fails++; }
+                if (!e && (k == BE_D_AGE || k == BE_D_WEDDING || k == BE_D_FLOOD || k == BE_D_PLOT) && a < 3) { char b[32]; snprintf(b, sizeof(b), "question_%d_%d", k, a); shot(b); }
+            }
+    printf("lowest answer at y %d\n", longest);
+    g.era = 0; g.decision = 0;
+    for (int e = 1; e < BE_END_COUNT; e++) {
+        g.ext.ended = 1; g.ext2.ending = (uint8_t)e; draw();
+        int x, y;
+        CHECK(v.screen == MV_ENDING && row_at(lv_screen_active(), "Begin a new world", &x, &y));
+        if (y > 456) { printf("  ending %d: button at y %d\n", e, y); fails++; }
+        if (e == BE_END_UNION || e == BE_END_STARS) { char b[32]; snprintf(b, sizeof(b), "ending_%d", e); shot(b); }
+    }
+    g.ext.ended = 2;
+    // the ages, on the map and in a town
+    for (int a = 1; a < BE_AGE_COUNT; a++) {
+        char b[32];
+        g.ext4.age = (uint8_t)a; g.ext4.age_left = 90; g.month = 6; if (a == BE_AGE_SEAS) g.ext4.sea = 10;
+        nav.depth = 0; s_ms = 6000; snprintf(b, sizeof(b), "age_%d_map", a); shot(b);
+        s_ms = 6000; open_screen(MV_TOWN, home); snprintf(b, sizeof(b), "age_%d_town", a); shot(b);
+    }
+    g.ext4.age = 0; g.ext4.sea = 0;
+    g.ext.battle[0] = (be_battle_t){ 1, (uint8_t)home, 1, 3 }; g.ext.burn[home] = 4;
+    nav.depth = 0; s_ms = 6000; shot("battle_map"); open_screen(MV_TOWN, home); shot("burning_town");
+    g.game_over = 1; nav.depth = 0; shot("game_over"); g.game_over = 0;
 
     mv_ui_report("While you rested\n12 years 4 months passed.\nPeople +1200\nNew chronicle entries: 31\n\nAda: food 80, health 91");
     run(40); CHECK(mv_ui_report_open()); picture("report");

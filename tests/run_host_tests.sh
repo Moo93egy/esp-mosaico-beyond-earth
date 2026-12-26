@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 sim() { $CC -I$GAME $SIM test_sim.c -o "$OUT/test_sim" && "$OUT/test_sim"; }
 save() { $CC -I$GAME $SIM test_save.c -o "$OUT/test_save" && "$OUT/test_save" worlds-v4.bin worlds-v5.bin worlds-v7.bin; }    # worlds of 0.5, of 0.6 and of the Sticky version
 art() { $CC -O2 -I../main -I$GAME $SIM $ART ../main/mv_view.c test_art.c -lm -o "$OUT/test_art" && "$OUT/test_art"; }
-view() { $CC -O2 -I../main -I$GAME $SIM $ART ../main/mv_view.c ../main/mv_scene.c test_view.c -lm -o "$OUT/test_view" && "$OUT/test_view"; }
+view() { $CC -O2 -I../main -I$GAME $SIM $ART ../main/mv_view.c ../main/mv_scene.c ../main/mv_art.c test_view.c -lm -o "$OUT/test_view" && "$OUT/test_view"; }
 for t in sim save art view; do
     ( if $t; then echo ok > "$OUT/$t.result"; else echo failed > "$OUT/$t.result"; fi ) > "$OUT/$t.log" 2>&1 &
 done

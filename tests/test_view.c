@@ -45,7 +45,7 @@ static void open_screen(int scr, int arg)
 static bool speaks_buttons(const char *s)
 {
     static const char *const bad[] = { "OK:", "OK ", " OK", "UP", "DOWN", "Press OK", "Hold ", "Enter", "Esc", "Arrow", "Left /", "Up /", "any key" };
-    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) if (strstr(s, bad[i]) && !strstr(s, "Hold it") && !strstr(s, "Hold: sleep") && !strstr(s, "Hold seven") && !strstr(s, "Aerie Hold")) return true;
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) if (strstr(s, bad[i]) && !strstr(s, "Hold it") && !strstr(s, "Hold: sleep") && !strstr(s, "Hold seven") && !strstr(s, "Hold a ") && !strstr(s, "Aerie Hold")) return true;
     return false;
 }
 
@@ -64,14 +64,14 @@ static void random_touches(void)
         if (nav.cmd == MV_CMD_NEW) be_init_world(&g, (uint32_t)i, nav.new_opt[0], nav.new_opt[1], nav.new_opt[2]);
         nav.cmd = MV_CMD_NONE;
         if (i % 7 == 0) be_step(&g);
-        if (rand() % 400 == 0) nav.depth = 0;
+        if (rand() % 150 == 0) { nav.depth = rand() % 2; nav.scr[1] = MV_REALM; nav.arg[1] = (int16_t)(rand() % 4); }   // or it stays among the people for ever
         mv_build(&nav, &g, &v);
         seen[v.screen]++;
         CHECK(v.n_rows <= MV_ROWS);
         CHECK(nav.depth >= 0 && nav.depth < MV_DEPTH - 1);
-        CHECK(v.can_back || nav.depth == 0 || v.screen == MV_DECISION || v.screen == MV_GAMEOVER);
+        CHECK(v.can_back || nav.depth == 0 || v.screen == MV_DECISION || v.screen == MV_GAMEOVER || v.screen == MV_ENDING);
         CHECK(v.focus < 0 || (g.cit[v.focus].used && g.cit[v.focus].city == v.scene_city));
-        if (v.screen == MV_DECISION || v.screen == MV_GAMEOVER) {   // no way back, so there must be something to tap
+        if (v.screen == MV_DECISION || v.screen == MV_GAMEOVER || v.screen == MV_ENDING) {   // no way back, so there must be something to tap
             int n = 0;
             for (int r = 0; r < v.n_rows; r++) n += v.rows[r].kind == MV_ROW_ACTION;
             CHECK(n > 0);
@@ -85,7 +85,7 @@ static void random_touches(void)
     for (int s = 0; s < MV_SCREEN_COUNT; s++) printf(" %d:%d", s, seen[s]);
     printf("\n");
     static const int must[] = { MV_WORLD, MV_TOWN, MV_CITY_MENU, MV_PERSON_MENU, MV_REALM, MV_RIVAL, MV_CHRONICLE, MV_SETTINGS,
-                                MV_HELP, MV_CONFIRM_NEW, MV_DECISION, MV_PERSON_DECIDE, MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES };
+                                MV_HELP, MV_CONFIRM_NEW, MV_DECISION, MV_PERSON_DECIDE, MV_RESEARCH, MV_LAWS, MV_BUILD, MV_WORKS, MV_CHART, MV_FAMILIES, MV_DEAL, MV_WAYS, MV_RUNS };
     for (unsigned i = 0; i < sizeof(must) / sizeof(must[0]); i++) CHECK(seen[must[i]] > 0);
 }
 
@@ -159,7 +159,7 @@ static void safety(void)
     open_screen(MV_SETTINGS, 0);
     touch(MV_IN_ROW, 9999, 0); CHECK(v.screen == MV_SETTINGS && nav.sfx == MV_SFX_NONE);
     // declaring war takes two touches, and anything in between calls it off
-    open_screen(MV_RIVAL, 1);
+    open_screen(MV_DEAL, 1 | BE_G_THREAT << 2);
     int before = g.nation[0].war;
     tap("Declare war"); CHECK(g.nation[0].war == before && v.rows[find("Declare war")].armed);
     touch(MV_IN_HELP, 0, 0); touch(MV_IN_HELP, 0, 0); CHECK(!v.rows[find("Declare war")].armed);
@@ -217,8 +217,8 @@ static void desk(void)
     open_screen(MV_REALM, 0); tap(g.research >= 0 ? "Study" : "Science"); CHECK(v.screen == MV_RESEARCH);
     int far = -1;
     for (int t = 0; t < BE_T_COUNT; t++) if (!be_has_tech(&g, t) && !be_tech_available(&g, t)) far = t;
-    tap(be_tech_name(far)); CHECK(g.research_goal == far + 1 && nav.world_changed);
-    tap(be_tech_name(far)); CHECK(g.research_goal == 0);
+    tap(be_tech_name(far)); CHECK(g.ext2.research_goal == far + 1 && nav.world_changed);
+    tap(be_tech_name(far)); CHECK(g.ext2.research_goal == 0);
     // laws
     open_screen(MV_LAWS, 0);
     int laws = be_law_count(&g);
@@ -232,16 +232,17 @@ static void desk(void)
     // a great work, from the realm
     g.techs = (1u << BE_T_COUNT) - 1;
     open_screen(MV_REALM, 0); tap("Great works"); CHECK(v.screen == MV_WORKS);
-    tap(be_wonder_name(g.era, 0)); CHECK(g.work[0] == 1);
-    int done = g.work_done[0];
-    tap("Hire more"); CHECK(g.work_done[0] > done);
-    for (int i = 0; i < 60 && g.work[0]; i++) { P->gold = P->metal = 5000; be_step(&g); g.decision = 0; }
+    tap(be_wonder_name(g.era, 0)); CHECK(g.ext2.work[0] == 1);
+    int done = g.ext2.work_done[0];
+    tap("Hire more"); CHECK(g.ext2.work_done[0] > done);
+    for (int i = 0; i < 60 && g.ext2.work[0]; i++) { P->gold = P->metal = 5000; be_step(&g); g.decision = 0; }
     CHECK(be_wonder_owner(&g, 0) >= 0); look();
     for (int i = 0; i < v.n_rows; i++) if (!strcmp(v.rows[i].text, be_wonder_name(g.era, 0))) CHECK(v.rows[i].kind == MV_ROW_INFO);
     // soldiers, pacts and alliances; ending an alliance takes two taps
     open_screen(MV_REALM, 1); int army = P->army; tap("Recruit"); CHECK(P->army > army);
     P->war = 0; P->pact = 0; P->ally = 0; g.nation[1].war = g.nation[1].pact = g.nation[1].ally = 0; g.nation[1].rel[0] = 90;
-    open_screen(MV_RIVAL, 1); tap("Trade pact"); CHECK(P->pact & 2);
+    open_screen(MV_RIVAL, 1); tap("Treaties"); CHECK(v.screen == MV_DEAL);
+    tap("Trade pact"); CHECK(P->pact & 2);
     tap("Form an alliance"); CHECK(P->ally & 2);
     tap("End the alliance"); CHECK(P->ally & 2);
     tap("End the alliance"); CHECK(!(P->ally & 2));
@@ -253,6 +254,30 @@ static void desk(void)
     nav.has_tilt = true; nav.battery = 15;
     open_screen(MV_SETTINGS, 0); tap("Tilt"); CHECK(nav.tilt == 2); tap("Tilt"); tap("Tilt"); CHECK(nav.tilt == 1);
     tap("Movement"); CHECK(nav.calm == 1);
+}
+
+// An ending is shown once, goes into the best runs once, and the world goes on. A fallen realm leads to a new world.
+static void endings(void)
+{
+    be_init(&g, 5); mv_init(&nav); nav.help_seen = ~0u; look();
+    for (int i = 0; i < 30; i++) { be_step(&g); g.decision = 0; }
+    g.ext.ended = 1; g.ext2.ending = BE_END_WONDERS; g.ext2.won = 1 << (BE_END_WONDERS - 1);
+    CHECK(mv_check_run(&nav, &g) && !mv_check_run(&nav, &g) && nav.runs[0].score && !nav.runs[1].score);
+    look(); CHECK(v.screen == MV_ENDING && v.body[0] && !v.can_back);
+    tap("Keep playing"); CHECK(v.screen == MV_WORLD && g.ext.ended == 2 && !mv_check_run(&nav, &g));
+    open_screen(MV_REALM, 0); tap("Ways to win"); CHECK(v.screen == MV_WAYS && v.n_rows == BE_END_COUNT - 1);
+    open_screen(MV_REALM, 3); tap("Best runs"); CHECK(v.screen == MV_RUNS && v.n_rows == 1);
+    g.techs = (1u << BE_T_COUNT) - 1; g.achievements |= BE_ACH_ALL_TECH | BE_ACH_INDEPENDENT;
+    g.nation[0].gold = g.nation[0].metal = g.nation[0].fuel = g.nation[0].science = 100000;
+    open_screen(MV_WAYS, 0);
+    int ship = -1;
+    for (int i = 0; i < v.n_rows; i++) if (v.rows[i].kind == MV_ROW_ACTION) ship = i;
+    CHECK(ship >= 0); if (ship >= 0) touch(MV_IN_ROW, v.rows[ship].act, v.rows[ship].arg);
+    CHECK(g.ext4.ship == 1);
+    nav.depth = 0; g.game_over = 1; look(); CHECK(v.screen == MV_GAMEOVER);
+    tap("Begin a new world"); CHECK(v.screen == MV_CONFIRM_NEW && v.can_back);
+    tap("Begin"); CHECK(nav.cmd == MV_CMD_NEW);
+    nav.cmd = MV_CMD_NONE;
 }
 
 // The camera: who is chosen is in view, tilting and dragging move the town, and a person can be touched where they are.
@@ -304,6 +329,7 @@ int main(void)
     safety();
     colony();
     desk();
+    endings();
     looking_around();
     eras();
     printf(fails ? "%d FAILURES\n" : "touch view tests passed\n", fails);

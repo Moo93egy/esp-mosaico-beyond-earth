@@ -808,7 +808,7 @@ static void build_ways(const be_game_t *g, mv_view_t *v)
 {
     snprintf(v->title, sizeof(v->title), "Ways to win");
     for (int e = 1; e < BE_END_COUNT; e++) {
-        char p[24];
+        char p[20];
         int pct = be_end_progress(g, e, p, sizeof(p));
         bool ship = e == BE_END_STARS && g->ext4.ship < BE_SHIP_PARTS && (g->achievements & BE_ACH_ALL_TECH) && (g->achievements & BE_ACH_INDEPENDENT);
         mv_row_t *r = ship ? act(v, A_SHIP, 0, "%s", be_end_name(g->era, e)) : row(v, MV_ROW_INFO, "%s", be_end_name(g->era, e));
@@ -976,8 +976,8 @@ static void build_decision(const be_game_t *g, mv_view_t *v)
 {
     int d = g->decision;
     bool rival = (d >= BE_D_LOAN_DUE && d <= BE_D_WEDDING) && g->d_a > 0 && g->d_a < BE_NATIONS;
-    if (rival) snprintf(v->title, sizeof(v->title), "News from the %s", g->nation[g->d_a].name);
-    else if (d == BE_D_PLOT) snprintf(v->title, sizeof(v->title), "The story, chapter %d of %d", g->d_a % BE_CHAPTERS + 1, BE_CHAPTERS);
+    if (rival) snprintf(v->title, sizeof(v->title), "%s", g->nation[g->d_a].name);
+    else if (d == BE_D_PLOT) snprintf(v->title, sizeof(v->title), "Chapter %d of %d", g->d_a % BE_CHAPTERS + 1, BE_CHAPTERS);
     else snprintf(v->title, sizeof(v->title), d == BE_D_ECHO ? "Years later..." : d == BE_D_AGE ? "A new age" : "A decision, ruler");
     be_decision_text(g, v->body, sizeof(v->body));
     act(v, A_DECIDE, 0, "%s", be_decision_option(g, 0));

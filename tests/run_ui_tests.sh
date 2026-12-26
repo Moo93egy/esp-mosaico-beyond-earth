@@ -17,6 +17,6 @@ if [ ! -f "$OUT/liblvgl.a" ] || [ lv_conf.h -nt "$OUT/liblvgl.a" ]; then
     ar rcs "$OUT/liblvgl.a" "$OUT"/lv/*.o
 fi
 gcc -O2 -g -Wall -Wno-format-truncation -fsanitize=address,undefined $CONF -I../main -I$GAME \
-    $GAME/*.c ../main/mv_view.c ../main/mv_scene.c ../main/mv_ui.c test_ui.c \
+    $GAME/*.c ../main/mv_view.c ../main/mv_scene.c ../main/mv_art.c ../main/mv_ui.c test_ui.c \
     "$OUT/liblvgl.a" -lm -o "$OUT/test_ui"
 "$OUT/test_ui" "$PICS"

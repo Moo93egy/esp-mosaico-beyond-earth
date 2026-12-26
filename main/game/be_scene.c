@@ -5,7 +5,7 @@
 const uint32_t art_nation_color[BE_NATIONS] = { 0x4cc9f0, 0xef476f, 0x8ac926, 0xb388eb };
 const uint32_t scene_roof[BE_NATIONS]       = { 0x2f7fb0, 0xb8324f, 0x5f8f1c, 0x7d55b8 };
 
-int scene_season(const be_game_t *g) { return g->month == 11 || g->month <= 1 ? 3 : g->month <= 4 ? 0 : g->month <= 7 ? 1 : 2; }
+int scene_season(const be_game_t *g) { return g->ext4.age == BE_AGE_WINTER || g->month == 11 || g->month <= 1 ? 3 : g->month <= 4 ? 0 : g->month <= 7 ? 1 : 2; }
 int scene_phase(uint32_t ms, int map_x)
 {
     return ((int)((uint64_t)(ms % SCENE_DAY_MS) * 1024 / SCENE_DAY_MS) + 330 - map_x * 350 / 256 + 2048) & 1023;

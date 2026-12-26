@@ -5,6 +5,9 @@ person.
 
 - Four nations on a living map, with trade, pacts, alliances and wars.
 - Towns with day, night, weather and people you can meet, help and send to space.
+- Rivals with faces and opinions: ask, offer, sign or threaten in 18 ways.
+- Ages that change the world for years: a long winter, a fever, golden years, a rising sea.
+- Eight ways to win, and the world goes on after each.
 - Laws, sciences, buildings and eight great works that can each stand only once.
 - Rockets, the Moon, and a colony on Mars.
 - Four eras: Space Age, Age of Dragons, Age of Sail, After the Fall.

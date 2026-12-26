@@ -20,12 +20,19 @@ Rendered on a PC with the game's own code, at the size of the board's screen.
 |---|---|---|
 | ![A person](docs/screenshots/person.png) | ![Great works](docs/screenshots/great-works.png) | ![Mars](docs/screenshots/mars.png) |
 
+| The long winter | A question | Rivals |
+|---|---|---|
+| ![The long winter](docs/screenshots/winter.png) | ![A question](docs/screenshots/decision.png) | ![Rivals](docs/screenshots/rivals.png) |
+
 ## The game
 
 - **World map**: four nations with borders, roads, ships and wars. Night crosses the map and the cities light up.
 - **Towns** with day, night and weather, and people who live and work there. Meet them, help them, follow them, give
   them a title or send them to space.
-- **Your choices**: aim science, pass laws, order buildings, sign pacts, go to war, answer events.
+- **Your choices**: aim science, pass laws, order buildings, answer questions that may come back years later.
+- **Rivals** with faces and opinions: ask, offer, sign or threaten in 18 ways. They come to you too.
+- **Ages**: winter, fever, golden years, trade, war drums and a rising sea change the world for years.
+- **Eight ways to win**, and the world goes on after each.
 - **Great works**: eight wonders that can each stand only once in the world. Your rivals want them too.
 - **Space**: rockets, the Moon, and a colony on Mars.
 - **Four eras** with their own words, art and story: Space Age, Age of Dragons, Age of Sail, After the Fall.
@@ -40,7 +47,7 @@ no network and no extra module.
 |---|---|
 | A city, the Moon or Mars on the map | picks it; touch it again, or its card, to visit |
 | Open sea | lets go of the city; the card shows your realm |
-| **Your realm** | goal, sciences, great works, laws, treasury, rivals, charts, families, settings |
+| **Your realm** | goal, ways to win, sciences, great works, laws, treasury, rivals, charts, families, settings |
 | A person in a town, the side arrows, or a swipe over the card | meets that person; their card opens their menu |
 | Dragging a town, or tilting the board | looks around, the town is wider than the screen |
 | The scene above an open menu, or the arrow at the top left | back |

@@ -42,10 +42,10 @@ static mv_view_t s_view;
 static nvs_handle_t s_nvs;
 static bool s_nvs_ok;
 static bool s_save_bad;                          // the last save did not work
-// Version 0.5 kept its world under "world" and cannot read ours. We read it once and never write it, so an older
-// copy of the game that was saved as an idea still finds its own world.
-#define WORLD_KEY "world5"
-#define WORLD_OLD "world"
+// Versions 0.6 kept their world under "world5", 0.5 under "world", and neither can read ours. We read them once and never
+// write them, so an older copy of the game that was saved as an idea still finds its own world.
+#define WORLD_KEY "world8"
+static const char *const k_old_worlds[] = { "world5", "world" };
 
 static bool store_open(void)
 {
@@ -84,7 +84,15 @@ static bool load_from(const char *key)
     ESP_LOGI(TAG, "world \"%s\", %u bytes: %s", key, (unsigned)n, ok ? "opened" : "not readable");
     return ok;
 }
-static bool store_load(void) { return store_open() && (load_from(WORLD_KEY) || load_from(WORLD_OLD)); }
+static bool store_load(void)
+{
+    if (!store_open()) return false;
+    nvs_stats_t st;
+    if (nvs_get_stats(NULL, &st) == ESP_OK) ESP_LOGI(TAG, "storage: %u of %u entries free", (unsigned)st.free_entries, (unsigned)st.total_entries);
+    if (load_from(WORLD_KEY)) return true;
+    for (unsigned i = 0; i < sizeof(k_old_worlds) / sizeof(k_old_worlds[0]); i++) if (load_from(k_old_worlds[i])) return true;
+    return false;
+}
 
 static void settings_load(void)
 {
@@ -100,6 +108,8 @@ static void settings_load(void)
     if (nvs_get_u8(s_nvs, "calm", &v) == ESP_OK) s_nav.calm = v ? 1 : 0;
     uint32_t h;
     if (nvs_get_u32(s_nvs, "help", &h) == ESP_OK) s_nav.help_seen = h;
+    size_t n = sizeof(s_nav.runs);
+    if (nvs_get_blob(s_nvs, "runs", s_nav.runs, &n) != ESP_OK || n != sizeof(s_nav.runs)) memset(s_nav.runs, 0, sizeof(s_nav.runs));
 }
 
 static void settings_save(void)
@@ -113,6 +123,7 @@ static void settings_save(void)
     nvs_set_u8(s_nvs, "tilt", (uint8_t)s_nav.tilt);
     nvs_set_u8(s_nvs, "calm", (uint8_t)s_nav.calm);
     nvs_set_u32(s_nvs, "help", s_nav.help_seen);
+    nvs_set_blob(s_nvs, "runs", s_nav.runs, sizeof(s_nav.runs));
     nvs_commit(s_nvs);
 }
 
@@ -212,8 +223,11 @@ typedef enum { EV_TOUCH, EV_AI_CLICK, EV_AI_HOLD } ev_kind_t;
 typedef struct { ev_kind_t kind; mv_input_t in; } ev_t;
 static QueueHandle_t s_events;
 
+static atomic_uint s_touch_at;                   // microseconds, 0 = already answered
+
 static void on_touch(const mv_input_t *in)
 {
+    atomic_store(&s_touch_at, (unsigned)esp_timer_get_time() | 1u);
     ev_t e = { EV_TOUCH, *in };
     xQueueSend(s_events, &e, 0);
 }
@@ -234,19 +248,16 @@ static void button_init(void)
     iot_button_register_cb(btn[0], BUTTON_LONG_PRESS_START, NULL, on_ai_button, (void *)(intptr_t)EV_AI_HOLD);
 }
 
-static void toast(const char *t)
-{
-    if (bsp_display_lock(200)) { mv_ui_toast(t); bsp_display_unlock(); }
-}
-
 /* ---------------- the living picture ---------------- */
 // The painter works on a copy of the world, so the game and the touches never wait for it.
-EXT_RAM_BSS_ATTR static be_game_t s_shot;        // both under s_shot_lock
+EXT_RAM_BSS_ATTR static be_game_t s_shot;        // all under s_shot_lock
 EXT_RAM_BSS_ATTR static mv_view_t s_shot_view;
+static mv_nav_t s_shot_nav;
 static SemaphoreHandle_t s_shot_lock;
 static TaskHandle_t s_painter;
-static atomic_bool s_paint_on, s_calm;
-static struct { atomic_uint frames, busy_us, worst_us, shown, finish_us; } s_perf;
+static atomic_uint s_answer_to;                  // the touch that the newest texts answer, see s_touch_at
+static atomic_bool s_paint_on, s_calm, s_texts_new;
+static struct { atomic_uint frames, busy_us, worst_us, shown, finish_us, text_us, touch_us; } s_perf;
 
 // The last step of a picture (light and size) is cut in strips. The painter and a helper on the other core each take the
 // next strip that is left, so a busy core 0 slows the picture down but never blocks it for more than one strip.
@@ -288,7 +299,9 @@ static void share_world(void)
     xSemaphoreTake(s_shot_lock, portMAX_DELAY);
     s_shot = s_game;
     s_shot_view = s_view;
+    s_shot_nav = s_nav;
     xSemaphoreGive(s_shot_lock);
+    atomic_store(&s_texts_new, true);
     atomic_store(&s_calm, s_nav.calm || (s_nav.battery >= 0 && s_nav.battery <= 20 && !s_nav.charging));
     atomic_store(&s_paint_on, s_view.is_map || s_view.is_scene);
     if (s_painter) xTaskNotifyGive(s_painter);
@@ -313,6 +326,61 @@ static void collect_picture(lv_timer_t *t)
     shown = (uint16_t *)(atomic_exchange(&s_between, (uintptr_t)shown) & ~(uintptr_t)FRESH);
     mv_ui_scene(shown);
     atomic_fetch_add(&s_perf.shown, 1);
+}
+
+// LVGL's lock is taken most of the time while pictures move, so the game never waits for it: it leaves the texts, messages
+// and the dark screen here, and LVGL's own task shows them.
+static struct { char toast[64], report[400]; bool toast_new, report_new, report_on, black; } s_note;    // under s_shot_lock
+static bool s_report_on;                         // the game's own copy
+
+static void toast(const char *t)
+{
+    xSemaphoreTake(s_shot_lock, portMAX_DELAY);
+    snprintf(s_note.toast, sizeof(s_note.toast), "%s", t);
+    s_note.toast_new = true;
+    xSemaphoreGive(s_shot_lock);
+}
+static void report(const char *t)                // NULL closes it
+{
+    xSemaphoreTake(s_shot_lock, portMAX_DELAY);
+    if (t) snprintf(s_note.report, sizeof(s_note.report), "%s", t);
+    s_note.report_on = s_report_on = t != NULL;
+    s_note.report_new = true;
+    xSemaphoreGive(s_shot_lock);
+}
+static void ui_black(bool on)
+{
+    xSemaphoreTake(s_shot_lock, portMAX_DELAY);
+    s_note.black = on;
+    xSemaphoreGive(s_shot_lock);
+}
+
+static void show_texts(lv_timer_t *t)            // in LVGL's task
+{
+    (void)t;
+    EXT_RAM_BSS_ATTR static be_game_t g;
+    EXT_RAM_BSS_ATTR static mv_view_t v;
+    static mv_nav_t nav;
+    static char text[sizeof(s_note.report)], msg[sizeof(s_note.toast)];
+    xSemaphoreTake(s_shot_lock, portMAX_DELAY);  // held only while something is copied
+    bool draw = atomic_exchange(&s_texts_new, false), say = s_note.toast_new, rep = s_note.report_new, rep_on = s_note.report_on, black = s_note.black;
+    if (draw) { g = s_shot; v = s_shot_view; nav = s_shot_nav; }
+    if (say) memcpy(msg, s_note.toast, sizeof(msg));
+    if (rep) memcpy(text, s_note.report, sizeof(text));
+    s_note.toast_new = s_note.report_new = false;
+    xSemaphoreGive(s_shot_lock);
+    int64_t t0 = esp_timer_get_time();
+    if (draw) {
+        mv_ui_render(&g, &v, &nav);
+        unsigned at = atomic_exchange(&s_answer_to, 0), took = at ? (unsigned)esp_timer_get_time() - at : 0;
+        if (took > atomic_load(&s_perf.touch_us)) atomic_store(&s_perf.touch_us, took);
+    }
+    if (say) mv_ui_toast(msg);
+    if (rep) mv_ui_report(rep_on ? text : NULL);
+    mv_ui_black(black);
+    mv_ui_tick();
+    unsigned us = (unsigned)(esp_timer_get_time() - t0);
+    if (us > atomic_load(&s_perf.text_us)) atomic_store(&s_perf.text_us, us);
 }
 
 static void paint_task(void *arg)
@@ -356,7 +424,8 @@ static void perf_log(int64_t now)
         idle_was[c] = idle;
         load[c] = 100 - (int)((uint64_t)d * 100 / (uint64_t)(now - last));
     }
-    if (last) ESP_LOGI(TAG, "perf: core 0 %d%%, core 1 %d%%", load[0], load[1]);
+    unsigned text = atomic_exchange(&s_perf.text_us, 0), touch = atomic_exchange(&s_perf.touch_us, 0);
+    if (last) ESP_LOGI(TAG, "perf: core 0 %d%%, core 1 %d%%, slowest texts %u us, slowest answer to a touch %u us", load[0], load[1], text, touch);
     if (last && n)
         ESP_LOGI(TAG, "perf: %u.%u pictures/s painted, %u.%u shown, paint %u us (worst %u, light and size %u), stack left %u and %u, internal free %u (min %u, block %u), psram free %u",
                  (unsigned)(n * 1000000ULL / (unsigned)(now - last)), (unsigned)(n * 10000000ULL / (unsigned)(now - last) % 10),
@@ -414,10 +483,6 @@ static int64_t s_last_input;
 static uint32_t s_sleep_months, s_sleep_log;
 static int32_t s_sleep_pop;
 
-static void ui_black(bool on)
-{
-    if (bsp_display_lock(500)) { mv_ui_black(on); bsp_display_unlock(); }
-}
 static void go_sleep(void)
 {
     if (s_sleeping) return;
@@ -449,7 +514,7 @@ static void wake_up(void)
             n += snprintf(txt + n, sizeof(txt) - n, "\n%s: food %d, health %d", c->first, c->food, c->health);
     }
     if (s_game.decision && n < (int)sizeof(txt) - 40) snprintf(txt + n, sizeof(txt) - n, "\n\nA decision awaits you!");
-    if (bsp_display_lock(200)) { mv_ui_report(txt); bsp_display_unlock(); }
+    report(txt);
     fx(MV_SFX_EVENT, false);
 }
 
@@ -489,10 +554,7 @@ static void handle_event(const ev_t *e, int64_t now)
     s_last_input = now;
     if (s_sleeping) { wake_up(); xQueueReset(s_events); return; }
     if (e->kind == EV_AI_HOLD) { go_sleep(); return; }
-    if (mv_ui_report_open()) {
-        if (bsp_display_lock(200)) { mv_ui_report(NULL); bsp_display_unlock(); }
-        return;
-    }
+    if (s_report_on) { report(NULL); return; }
     mv_input_t in = e->in;
     if (e->kind == EV_AI_CLICK) in = (mv_input_t){ .kind = MV_IN_PAUSE };
     mv_input(&s_nav, &s_game, &in);
@@ -560,6 +622,7 @@ void app_main(void)
         mv_ui_render(&s_game, &s_view, &s_nav);
         atomic_store(&s_between, (uintptr_t)scene3);
         lv_timer_create(collect_picture, 5, scene);
+        lv_timer_create(show_texts, 10, NULL);
         bsp_display_unlock();
     }
     share_world();
@@ -578,17 +641,22 @@ void app_main(void)
     for (;;) {
         int64_t now = esp_timer_get_time();
         ev_t e;
-        while (xQueueReceive(s_events, &e, 0) == pdTRUE) {
+        bool touched = false;                    // the answer to a finger goes out at once
+        for (TickType_t wait = pdMS_TO_TICKS(20); xQueueReceive(s_events, &e, wait) == pdTRUE; wait = 0) {
+            now = esp_timer_get_time();
             handle_event(&e, now);
+            touched = true;
             last_log = s_game.log_total;
             dirty = true;
         }
 
         // the world clock (slow while the screen sleeps, stopped on a pending decision)
-        int ms = month_ms(s_sleeping ? (s_nav.speed ? 1 : 0) : s_nav.help_open ? 0 : s_nav.speed);
+        bool ending = s_game.game_over || s_game.ext.ended == 1;
+        int ms = ending ? 0 : month_ms(s_sleeping ? (s_nav.speed ? 1 : 0) : s_nav.help_open ? 0 : s_nav.speed);
         if (ms && now - last_month >= (int64_t)ms * 1000) {
             last_month = now;
             be_step(&s_game);
+            if (s_game.ext.ended == 1 && !s_sleeping) fx(MV_SFX_FANFARE, false);
             dirty = true;
             if (!s_sleeping && s_game.log_total != last_log) {
                 const be_log_t *l = be_log_get(&s_game, 0);
@@ -599,6 +667,7 @@ void app_main(void)
             }
             last_log = s_game.log_total;
         }
+        if (mv_check_run(&s_nav, &s_game)) { s_nav.settings_changed = false; settings_save(); store_save(); }
         if (s_game.ach_new) {
             if (!s_sleeping) {
                 char t[48];
@@ -615,24 +684,19 @@ void app_main(void)
         }
 
         // the texts change with the world and twice a second; the picture moves by itself in paint_task
-        if (!s_sleeping && (dirty || now - last_ui > 500000) && now - last_ui > 40000) {
-            if (bsp_display_lock(100)) {
-                mv_build(&s_nav, &s_game, &s_view);
-                mv_ui_render(&s_game, &s_view, &s_nav);
-                mv_ui_tick();
-                bsp_display_unlock();
-                share_world();
-                dirty = false;
-                last_ui = now;
-            }
+        if (!s_sleeping && (dirty || now - last_ui > 500000) && (touched || now - last_ui > 40000)) {
+            mv_build(&s_nav, &s_game, &s_view);
+            if (touched) atomic_store(&s_answer_to, atomic_exchange(&s_touch_at, 0));
+            share_world();
+            dirty = false;
+            last_ui = now;
         }
         if ((s_save_at && now > s_save_at) || now - last_save > 120000000LL) {
             s_save_at = 0;
             last_save = now;
             store_save();
         }
-        if (!s_sleeping && s_nav.autosleep && !mv_ui_report_open() && now - s_last_input > (s_nav.autosleep == 2 ? 300000000LL : 60000000LL)) go_sleep();
+        if (!s_sleeping && s_nav.autosleep && !s_report_on && now - s_last_input > (s_nav.autosleep == 2 ? 300000000LL : 60000000LL)) go_sleep();
         if (!s_sleeping) { sensors_poll(now); perf_log(now); }
-        vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
