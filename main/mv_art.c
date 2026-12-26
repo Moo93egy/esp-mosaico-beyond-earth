@@ -535,7 +535,7 @@ typedef struct { uint32_t ink, dark, mid, light, paper; bool face; } ink_t;
 
 static void colour(uint16_t *out, const ink_t *p)
 {
-    uint32_t lut[256];
+    static uint32_t lut[256];                        // not on the stack: LVGL's task has 8 KB for everything
     for (int i = 0; i < 256; i++)
         lut[i] = i < DK ? p_mix(p->ink, p->dark, i * 256 / DK) : i < MD ? p_mix(p->dark, p->mid, (i - DK) * 256 / (MD - DK)) :
                  i < LT ? p_mix(p->mid, p->light, (i - MD) * 256 / (LT - MD)) : p_mix(p->light, p->paper, (i - LT) * 256 / (WH - LT));

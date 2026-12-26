@@ -257,7 +257,7 @@ static SemaphoreHandle_t s_shot_lock;
 static TaskHandle_t s_painter;
 static atomic_uint s_answer_to;                  // the touch that the newest texts answer, see s_touch_at
 static atomic_bool s_paint_on, s_calm, s_texts_new;
-static struct { atomic_uint frames, busy_us, worst_us, shown, finish_us, text_us, touch_us; } s_perf;
+static struct { atomic_uint frames, busy_us, worst_us, shown, finish_us, text_us, touch_us, text_stack; } s_perf;
 
 // The last step of a picture (light and size) is cut in strips. The painter and a helper on the other core each take the
 // next strip that is left, so a busy core 0 slows the picture down but never blocks it for more than one strip.
@@ -381,6 +381,7 @@ static void show_texts(lv_timer_t *t)            // in LVGL's task
     mv_ui_tick();
     unsigned us = (unsigned)(esp_timer_get_time() - t0);
     if (us > atomic_load(&s_perf.text_us)) atomic_store(&s_perf.text_us, us);
+    if (draw) atomic_store(&s_perf.text_stack, (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 
 static void paint_task(void *arg)
@@ -425,7 +426,7 @@ static void perf_log(int64_t now)
         load[c] = 100 - (int)((uint64_t)d * 100 / (uint64_t)(now - last));
     }
     unsigned text = atomic_exchange(&s_perf.text_us, 0), touch = atomic_exchange(&s_perf.touch_us, 0);
-    if (last) ESP_LOGI(TAG, "perf: core 0 %d%%, core 1 %d%%, slowest texts %u us, slowest answer to a touch %u us", load[0], load[1], text, touch);
+    if (last) ESP_LOGI(TAG, "perf: core 0 %d%%, core 1 %d%%, slowest texts %u us, slowest answer to a touch %u us, LVGL stack left %u", load[0], load[1], text, touch, atomic_load(&s_perf.text_stack));
     if (last && n)
         ESP_LOGI(TAG, "perf: %u.%u pictures/s painted, %u.%u shown, paint %u us (worst %u, light and size %u), stack left %u and %u, internal free %u (min %u, block %u), psram free %u",
                  (unsigned)(n * 1000000ULL / (unsigned)(now - last)), (unsigned)(n * 10000000ULL / (unsigned)(now - last) % 10),
