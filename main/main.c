@@ -355,6 +355,17 @@ static void ui_black(bool on)
     xSemaphoreGive(s_shot_lock);
 }
 
+// The brightness is a command on the same wires as the pictures. Sent from another task it can meet a
+// picture on its way, and that picture is lost ("acquire spi bus failed"). So LVGL's task sends it.
+static atomic_int s_bright;                      // what the player wants, 20..100
+
+static void show_brightness(bool black)
+{
+    static int now = -1;
+    int want = black ? 0 : atomic_load(&s_bright);
+    if (want != now && bsp_display_brightness_set(want) == ESP_OK) now = want;
+}
+
 static void show_texts(lv_timer_t *t)            // in LVGL's task
 {
     (void)t;
@@ -378,6 +389,7 @@ static void show_texts(lv_timer_t *t)            // in LVGL's task
     if (say) mv_ui_toast(msg);
     if (rep) mv_ui_report(rep_on ? text : NULL);
     mv_ui_black(black);
+    show_brightness(black);
     mv_ui_tick();
     unsigned us = (unsigned)(esp_timer_get_time() - t0);
     if (us > atomic_load(&s_perf.text_us)) atomic_store(&s_perf.text_us, us);
@@ -494,7 +506,6 @@ static void go_sleep(void)
     store_save();
     atomic_store(&s_paint_on, false);
     ui_black(true);
-    bsp_display_brightness_set(0);
     ESP_LOGI(TAG, "sleep");
 }
 
@@ -502,7 +513,6 @@ static void wake_up(void)
 {
     s_sleeping = false;
     ui_black(false);
-    bsp_display_brightness_set(s_nav.bright);
     uint32_t months = s_game.months - s_sleep_months;
     if (months == 0) return;
     char txt[400];
@@ -564,7 +574,7 @@ static void handle_event(const ev_t *e, int64_t now)
     s_nav.toast[0] = 0;
     if (s_nav.settings_changed) {
         s_nav.settings_changed = false;
-        bsp_display_brightness_set(s_nav.bright);
+        atomic_store(&s_bright, s_nav.bright);
         if (s_spk) esp_codec_dev_set_out_vol(s_spk, s_nav.volume);
         settings_save();
     }
@@ -592,8 +602,8 @@ void app_main(void)
     mv_init(&s_nav);
     settings_load();
     art_title(scene, 0);
-    if (bsp_display_lock(-1)) { mv_ui_splash(scene); bsp_display_unlock(); }
-    bsp_display_brightness_set(s_nav.bright);
+    atomic_store(&s_bright, s_nav.bright);
+    if (bsp_display_lock(-1)) { mv_ui_splash(scene); show_brightness(false); bsp_display_unlock(); }
 
     int64_t t0 = esp_timer_get_time();
     if (!store_load()) {

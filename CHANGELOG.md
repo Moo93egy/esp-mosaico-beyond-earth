@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Changing a setting could drop one picture on the display ("acquire spi bus failed" in the log): the brightness was sent
+  to the panel while a picture was on its way. LVGL's task sends it now, and only when it has changed.
+
 ## 0.7.0
 
 A bigger world. Your world from 0.5 or 0.6 goes on, and an older version you kept as an idea keeps its own copy.
